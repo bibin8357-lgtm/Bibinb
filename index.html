@@ -81,7 +81,7 @@
     }
   </script>
 
-  <!-- Fragment Shader: Gentle Breeze Sway + Glowing Edge Filaments + Silk Streaks -->
+  <!-- Fragment Shader: Independent Blossom Movement + Petal Breathing + Silk Filaments -->
   <script id="fs" type="x-shader/x-fragment">
     precision highp float;
 
@@ -119,60 +119,108 @@
       return (uv - 0.5) * scale + 0.5;
     }
 
+    // Independent local motion & petal breathing for each flower head
+    vec2 flowerMotion(vec2 uv, vec2 center, float radius, float phase, float t) {
+      vec2 d = uv - center;
+      float dist = length(d);
+      float mask = smoothstep(radius, radius * 0.15, dist);
+
+      // Gentle radial breathing (petals opening & relaxing)
+      float breath = sin(t * 1.35 + phase) * 0.032 * smoothstep(0.0, radius * 0.85, dist);
+      vec2 radialMove = -d * breath;
+
+      // Local nodding & curling of petal tips
+      vec2 localSway = vec2(
+        sin(t * 1.45 + phase + d.y * 8.0) * 0.014,
+        cos(t * 1.25 + phase + d.x * 8.0) * 0.011
+      );
+
+      // Subtle micro-curl at the outer tips of the petals
+      float tipFactor = smoothstep(radius * 0.25, radius * 0.9, dist);
+      vec2 tipCurl = vec2(
+        cos(t * 2.1 + phase + uv.y * 14.0),
+        sin(t * 1.9 + phase + uv.x * 14.0)
+      ) * 0.0055 * tipFactor;
+
+      return (radialMove + localSway + tipCurl) * mask;
+    }
+
     void main() {
       vec2 uv = getCoverUV(v_uv, u_resolution, u_imgResolution);
 
-      // Anchor lower stem while allowing upper blossoms to sway naturally
-      float heightFactor = clamp(1.15 - uv.y, 0.0, 1.2);
+      // 1. Stem-anchored overall breeze (bottom stays grounded, top sways naturally)
+      float heightFactor = clamp(1.08 - uv.y, 0.0, 1.15);
+      float n1 = noise(uv * 2.8 + vec2(u_time * 0.42, u_time * 0.22)) - 0.5;
+      float n2 = noise(uv * 6.5 - vec2(u_time * 0.55, u_time * 0.30)) - 0.5;
 
-      // Multi-layered gentle wind displacement
-      float n1 = noise(uv * 3.2 + vec2(u_time * 0.45, u_time * 0.25)) - 0.5;
-      float n2 = noise(uv * 7.5 - vec2(u_time * 0.6, u_time * 0.35)) - 0.5;
-
-      vec2 sway = vec2(
-        (sin(u_time * 1.1 + uv.y * 4.0) * 0.012 + n1 * 0.016 + n2 * 0.005) * heightFactor,
-        (cos(u_time * 0.9 + uv.x * 3.5) * 0.007 + n2 * 0.008) * heightFactor
+      vec2 globalSway = vec2(
+        (sin(u_time * 1.05 + uv.y * 3.8) * 0.018 + n1 * 0.022 + n2 * 0.006) * heightFactor,
+        (cos(u_time * 0.88 + uv.x * 3.2) * 0.010 + n2 * 0.010) * heightFactor
       );
 
-      // Subtle touch / pointer ripple
+      // 2. Independent motion for each of the 3 lily blossoms + top bud
+      vec2 mTopLeft  = flowerMotion(uv, vec2(0.32, 0.29), 0.26, 0.0, u_time);
+      vec2 mMidRight = flowerMotion(uv, vec2(0.71, 0.38), 0.28, 2.1, u_time);
+      vec2 mBotLeft  = flowerMotion(uv, vec2(0.35, 0.62), 0.26, 4.2, u_time);
+      vec2 mTopBud   = flowerMotion(uv, vec2(0.63, 0.16), 0.14, 1.1, u_time);
+
+      // 3. Fine wind flutter along the fuzzy white petal hairs
+      float hairFlutter = (noise(uv * 24.0 + vec2(u_time * 1.8, -u_time * 1.2)) - 0.5) * 0.0045 * heightFactor;
+
+      // 4. Touch / pointer breeze ripple
       vec2 diff = uv - u_mouse;
-      float dist = length(diff);
-      sway += normalize(diff + 0.0001) * exp(-dist * 7.0) * sin(u_time * 4.0 - dist * 20.0) * 0.008;
+      float distMouse = length(diff);
+      vec2 touchSway = normalize(diff + 0.0001) * exp(-distMouse * 6.5) * sin(u_time * 4.2 - distMouse * 22.0) * 0.012;
 
-      vec2 displacedUV = uv + sway;
+      vec2 displacedUV = uv + globalSway + mTopLeft + mMidRight + mBotLeft + mTopBud + vec2(hairFlutter) + touchSway;
 
-      // Sample flower image
+      // Sample flower texture
       vec4 texColor = texture2D(u_image, displacedUV);
 
       // Mask out pure black background
       float brightness = max(texColor.r, max(texColor.g, texColor.b));
-      float flowerMask = smoothstep(0.05, 0.25, brightness);
+      float flowerMask = smoothstep(0.04, 0.24, brightness);
 
-      // Glowing white-pink edge filaments
-      vec2 px = 1.5 / u_imgResolution;
+      // Edge detection to pulse the white fuzzy filaments along petal borders
+      vec2 px = 1.6 / u_imgResolution;
       float bL = length(texture2D(u_image, displacedUV - vec2(px.x, 0.0)).rgb);
       float bR = length(texture2D(u_image, displacedUV + vec2(px.x, 0.0)).rgb);
       float bU = length(texture2D(u_image, displacedUV - vec2(0.0, px.y)).rgb);
       float bD = length(texture2D(u_image, displacedUV + vec2(0.0, px.y)).rgb);
       float edge = clamp(abs(bL - bR) + abs(bU - bD), 0.0, 1.0);
 
-      float hairPulse = 0.75 + 0.35 * sin(u_time * 2.8 + uv.x * 18.0 + uv.y * 14.0);
-      vec3 edgeGlow = vec3(1.0, 0.85, 0.93) * edge * 0.45 * hairPulse;
+      float hairPulse = 0.72 + 0.42 * sin(u_time * 3.1 + uv.x * 20.0 + uv.y * 16.0);
+      vec3 edgeGlow = vec3(1.0, 0.86, 0.94) * edge * 0.52 * hairPulse;
 
-      // Flowing silky light threads
+      // Flowing silky light threads drifting with the breeze
       vec3 silkTrails = vec3(0.0);
-      for (int i = 1; i <= 6; i++) {
+      for (int i = 1; i <= 7; i++) {
         float fi = float(i);
-        float trailOffset = sin(u_time * 1.4 + uv.y * 9.0 + fi) * 0.018 * fi * 0.35;
-        vec2 trailUV = displacedUV + vec2(trailOffset, cos(u_time + fi) * 0.003);
+        float trailOffset = sin(u_time * 1.55 + uv.y * 9.5 + fi * 0.8) * 0.022 * (fi * 0.32);
+        vec2 trailUV = displacedUV + vec2(trailOffset, cos(u_time * 1.2 + fi) * 0.004);
         vec3 sCol = texture2D(u_image, trailUV).rgb;
         float sLum = dot(sCol, vec3(0.333));
-        float strand = smoothstep(0.38, 0.85, sLum) * (1.0 - fi / 7.0);
-        silkTrails += vec3(1.0, 0.88, 0.95) * strand * 0.085;
+        float strand = smoothstep(0.36, 0.84, sLum) * (1.0 - fi / 8.0);
+        silkTrails += vec3(1.0, 0.88, 0.95) * strand * 0.09;
+      }
+
+      // Soft floating bioluminescent pollen specks drifting upward
+      float specks = 0.0;
+      for (int j = 0; j < 14; j++) {
+        float fj = float(j);
+        vec2 seed = vec2(fj * 17.3, fj * 29.1);
+        vec2 pos = vec2(
+          fract(hash(seed) + sin(u_time * 0.25 + fj) * 0.08),
+          fract(hash(seed + 5.0) - u_time * (0.03 + hash(seed + 2.0) * 0.03))
+        );
+        float dSpeck = length((uv - pos) * vec2(u_resolution.x / u_resolution.y, 1.0));
+        float twinkle = 0.5 + 0.5 * sin(u_time * 3.0 + fj * 2.0);
+        specks += smoothstep(0.006, 0.0008, dSpeck) * twinkle * 0.38;
       }
 
       vec3 finalColor = texColor.rgb + (edgeGlow + silkTrails) * flowerMask;
       finalColor *= smoothstep(0.01, 0.06, brightness + length(silkTrails));
+      finalColor += vec3(1.0, 0.82, 0.92) * specks;
 
       gl_FragColor = vec4(finalColor, 1.0);
     }
