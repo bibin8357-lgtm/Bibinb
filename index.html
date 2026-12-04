@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Glowing Coded Lilies</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Coded Flowers</title>
   <style>
     * {
       margin: 0;
@@ -11,288 +11,300 @@
       box-sizing: border-box;
     }
     body {
-      background-color: #020204;
+      background-color: #000000;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      width: 100vw;
+      height: 100vh;
       display: flex;
       justify-content: center;
       align-items: center;
-      height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     canvas {
       display: block;
-      width: 100vw;
-      height: 100vh;
+      width: 100%;
+      height: 100%;
     }
-    .overlay-text {
+    .caption {
       position: absolute;
-      color: rgba(255, 255, 255, 0.92);
-      font-size: clamp(1.2rem, 3vw, 2rem);
+      color: rgba(255, 255, 255, 0.94);
+      font-size: clamp(1.15rem, 3.2vw, 1.85rem);
       font-weight: 400;
       text-align: center;
       pointer-events: none;
-      text-shadow: 0 0 18px rgba(255, 100, 160, 0.7), 0 2px 6px rgba(0, 0, 0, 0.9);
-      letter-spacing: 0.5px;
+      text-shadow: 0 0 16px rgba(255, 130, 180, 0.65), 0 2px 8px rgba(0, 0, 0, 0.95);
       line-height: 1.4;
+      letter-spacing: 0.4px;
       z-index: 10;
+      padding: 0 20px;
+    }
+    #fallback-upload {
+      position: absolute;
+      bottom: 20px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      z-index: 20;
+      display: none;
     }
   </style>
 </head>
 <body>
 
-  <div class="overlay-text">
+  <div class="caption">
     Who needs flowers ?<br>If u can code them!
   </div>
-  <canvas id="flowerCanvas"></canvas>
+
+  <!-- Appears automatically only if flower.jpg isn't found in the folder yet -->
+  <label id="fallback-upload">
+    Select Flower Image
+    <input type="file" id="fileInput" accept="image/*" style="display:none;">
+  </label>
+
+  <canvas id="glcanvas"></canvas>
+
+  <!-- Vertex Shader -->
+  <script id="vs" type="x-shader/x-vertex">
+    attribute vec2 a_position;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_position * 0.5 + 0.5;
+      v_uv.y = 1.0 - v_uv.y; // Flip Y for image coordinates
+      gl_Position = vec4(a_position, 0.0, 1.0);
+    }
+  </script>
+
+  <!-- Fragment Shader: Organic Breeze Sway + Bioluminescent Edge Glow + Silk Streaks -->
+  <script id="fs" type="x-shader/x-fragment">
+    precision highp float;
+
+    uniform sampler2D u_image;
+    uniform float u_time;
+    uniform vec2 u_resolution;
+    uniform vec2 u_imgResolution;
+    uniform vec2 u_mouse;
+    varying vec2 v_uv;
+
+    // Smooth 2D Noise for natural wind/underwater breeze
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    // Fit image cleanly without stretching ("cover" aspect ratio)
+    vec2 getCoverUV(vec2 uv, vec2 res, vec2 imgRes) {
+      float screenAspect = res.x / res.y;
+      float imgAspect = imgRes.x / imgRes.y;
+      vec2 scale = vec2(1.0);
+      if (screenAspect > imgAspect) {
+        scale.y = imgAspect / screenAspect;
+      } else {
+        scale.x = screenAspect / imgAspect;
+      }
+      return (uv - 0.5) * scale + 0.5;
+    }
+
+    void main() {
+      vec2 uv = getCoverUV(v_uv, u_resolution, u_imgResolution);
+
+      // Anchor the stem near the bottom so the top flowers sway more naturally
+      float heightFactor = clamp(1.15 - uv.y, 0.0, 1.2);
+
+      // Multi-layered gentle wind displacement
+      float n1 = noise(uv * 3.2 + vec2(u_time * 0.45, u_time * 0.25)) - 0.5;
+      float n2 = noise(uv * 7.5 - vec2(u_time * 0.6, u_time * 0.35)) - 0.5;
+
+      vec2 sway = vec2(
+        (sin(u_time * 1.1 + uv.y * 4.0) * 0.012 + n1 * 0.016 + n2 * 0.005) * heightFactor,
+        (cos(u_time * 0.9 + uv.x * 3.5) * 0.007 + n2 * 0.008) * heightFactor
+      );
+
+      // Subtle touch/cursor ripple interaction
+      vec2 diff = uv - u_mouse;
+      float dist = length(diff);
+      sway += normalize(diff + 0.0001) * exp(-dist * 7.0) * sin(u_time * 4.0 - dist * 20.0) * 0.008;
+
+      vec2 displacedUV = uv + sway;
+
+      // Sample base flower texture
+      vec4 texColor = texture2D(u_image, displacedUV);
+
+      // Mask out pure black background so glow & streaks only cling to the flowers
+      float brightness = max(texColor.r, max(texColor.g, texColor.b));
+      float flowerMask = smoothstep(0.05, 0.25, brightness);
+
+      // Edge detection to pulse the white fuzzy filaments along petal borders
+      vec2 px = 1.5 / u_imgResolution;
+      float bL = length(texture2D(u_image, displacedUV - vec2(px.x, 0.0)).rgb);
+      float bR = length(texture2D(u_image, displacedUV + vec2(px.x, 0.0)).rgb);
+      float bU = length(texture2D(u_image, displacedUV - vec2(0.0, px.y)).rgb);
+      float bD = length(texture2D(u_image, displacedUV + vec2(0.0, px.y)).rgb);
+      float edge = clamp(abs(bL - bR) + abs(bU - bD), 0.0, 1.0);
+
+      // Animated bioluminescent shimmer along the fine hairs
+      float hairPulse = 0.75 + 0.35 * sin(u_time * 2.8 + uv.x * 18.0 + uv.y * 14.0);
+      vec3 edgeGlow = vec3(1.0, 0.85, 0.93) * edge * 0.45 * hairPulse;
+
+      // Flowing silky horizontal/curved light threads (like the video)
+      vec3 silkTrails = vec3(0.0);
+      for (int i = 1; i <= 6; i++) {
+        float fi = float(i);
+        float trailOffset = sin(u_time * 1.4 + uv.y * 9.0 + fi) * 0.018 * fi * 0.35;
+        vec2 trailUV = displacedUV + vec2(trailOffset, cos(u_time + fi) * 0.003);
+        vec3 sCol = texture2D(u_image, trailUV).rgb;
+        float sLum = dot(sCol, vec3(0.333));
+        // Highlight bright white/pink edges into gossamer strands
+        float strand = smoothstep(0.38, 0.85, sLum) * (1.0 - fi / 7.0);
+        silkTrails += vec3(1.0, 0.88, 0.95) * strand * 0.085;
+      }
+
+      // Combine realistic flower + glowing fur shimmer + flowing silk threads
+      vec3 finalColor = texColor.rgb + (edgeGlow + silkTrails) * flowerMask;
+
+      // Keep background pure deep black
+      finalColor *= smoothstep(0.01, 0.06, brightness + length(silkTrails));
+
+      gl_FragColor = vec4(finalColor, 1.0);
+    }
+  </script>
 
   <script>
-    const canvas = document.getElementById('flowerCanvas');
-    const ctx = canvas.getContext('2d');
+    const canvas = document.getElementById('glcanvas');
+    const gl = canvas.getContext('webgl');
+    const fallbackBtn = document.getElementById('fallback-upload');
+    const fileInput = document.getElementById('fileInput');
 
-    let width, height;
+    function createShader(gl, type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        console.error(gl.getShaderInfoLog(shader));
+        gl.deleteShader(shader);
+        return null;
+      }
+      return shader;
+    }
+
+    const vs = createShader(gl, gl.VERTEX_SHADER, document.getElementById('vs').text);
+    const fs = createShader(gl, gl.FRAGMENT_SHADER, document.getElementById('fs').text);
+    const program = gl.createProgram();
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    gl.useProgram(program);
+
+    // Fullscreen quad
+    const posBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1,  1, -1, -1,  1,
+      -1,  1,  1, -1,  1,  1
+    ]), gl.STATIC_DRAW);
+
+    const posLoc = gl.getAttribLocation(program, 'a_position');
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const uTime = gl.getUniformLocation(program, 'u_time');
+    const uRes = gl.getUniformLocation(program, 'u_resolution');
+    const uImgRes = gl.getUniformLocation(program, 'u_imgResolution');
+    const uMouse = gl.getUniformLocation(program, 'u_mouse');
+
+    let imgWidth = 1080, imgHeight = 1920;
+    let mouseX = 0.5, mouseY = 0.5;
+    let imageLoaded = false;
+
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    function applyImage(img) {
+      imgWidth = img.width;
+      imgHeight = img.height;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      imageLoaded = true;
+      fallbackBtn.style.display = 'none';
+    }
+
+    // Try loading flower.jpg first, then flower.png from your GitHub repo
+    function loadRepoImage() {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => applyImage(img);
+      img.onerror = () => {
+        const imgPng = new Image();
+        imgPng.crossOrigin = 'anonymous';
+        imgPng.onload = () => applyImage(imgPng);
+        imgPng.onerror = () => {
+          // If neither file is in the folder yet, show upload button for instant preview
+          fallbackBtn.style.display = 'block';
+        };
+        imgPng.src = 'flower.png';
+      };
+      img.src = 'flower.jpg';
+    }
+    loadRepoImage();
+
+    // Allow manual image selection if testing locally
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => applyImage(img);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Touch & mouse interaction
+    window.addEventListener('pointermove', (e) => {
+      mouseX = e.clientX / window.innerWidth;
+      mouseY = e.clientY / window.innerHeight;
+    });
+
     function resize() {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
+      canvas.width = window.innerWidth * Math.min(window.devicePixelRatio, 2);
+      canvas.height = window.innerHeight * Math.min(window.devicePixelRatio, 2);
+      gl.viewport(0, 0, canvas.width, canvas.height);
     }
     window.addEventListener('resize', resize);
     resize();
 
-    // Flower configurations (matching the 3 lilies + bud layout)
-    const flowers = [
-      { x: 0.34, y: 0.35, scale: 1.05, rot: -0.2, phase: 0.0, petals: 6 },
-      { x: 0.68, y: 0.42, scale: 1.15, rot: 0.3, phase: 1.8, petals: 6 },
-      { x: 0.36, y: 0.68, scale: 0.95, rot: 0.1, phase: 3.4, petals: 6 }
-    ];
-
-    // Pre-generate organic spots for the tiger-lily look
-    const spots = [];
-    for (let i = 0; i < 180; i++) {
-      spots.push({
-        rRatio: 0.18 + Math.random() * 0.58,
-        angleOffset: (Math.random() - 0.5) * 0.28,
-        size: 1.2 + Math.random() * 2.5
-      });
+    let startTime = performance.now();
+    function render(now) {
+      const t = (now - startTime) * 0.001;
+      if (imageLoaded) {
+        gl.uniform1f(uTime, t);
+        gl.uniform2f(uRes, canvas.width, canvas.height);
+        gl.uniform2f(uImgRes, imgWidth, imgHeight);
+        gl.uniform2f(uMouse, mouseX, mouseY);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+      requestAnimationFrame(render);
     }
-
-    let time = 0;
-
-    function drawStemAndBud(t) {
-      const cx = width * 0.52;
-      const bottomY = height * 1.05;
-
-      // Main stems
-      const targets = [
-        { x: width * 0.34, y: height * 0.35, sway: Math.sin(t * 1.2) * 12 },
-        { x: width * 0.68, y: height * 0.42, sway: Math.cos(t * 1.1) * 14 },
-        { x: width * 0.36, y: height * 0.68, sway: Math.sin(t * 1.3 + 1) * 10 },
-        { x: width * 0.62, y: height * 0.18, sway: Math.sin(t * 1.4) * 15 } // Top bud
-      ];
-
-      targets.forEach((target, idx) => {
-        ctx.beginPath();
-        ctx.moveTo(cx + (idx - 1.5) * 8, bottomY);
-        const cpX = cx + (target.x - cx) * 0.4 + target.sway;
-        const cpY = bottomY - (bottomY - target.y) * 0.5;
-        ctx.quadraticCurveTo(cpX, cpY, target.x + target.sway, target.y);
-        ctx.strokeStyle = 'rgba(45, 95, 40, 0.75)';
-        ctx.lineWidth = idx === 3 ? 3.5 : 5;
-        ctx.stroke();
-      });
-
-      // Top green bud
-      const budX = targets[3].x + targets[3].sway;
-      const budY = targets[3].y;
-      ctx.save();
-      ctx.translate(budX, budY);
-      ctx.rotate(0.15 + Math.sin(t * 1.4) * 0.05);
-      const budGrad = ctx.createLinearGradient(0, -35, 0, 25);
-      budGrad.addColorStop(0, '#a8d654');
-      budGrad.addColorStop(0.7, '#4f8527');
-      budGrad.addColorStop(1, '#264712');
-      ctx.fillStyle = budGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 12, 34, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    function drawPetal(length, widthFactor, wave, t, flowerPhase, petalIdx) {
-      // Petal gradient: yellow-green throat -> vibrant magenta-crimson -> glowing white-pink tip
-      const grad = ctx.createLinearGradient(0, 0, length, 0);
-      grad.addColorStop(0.0, '#b5d936');
-      grad.addColorStop(0.22, '#e33b6d');
-      grad.addColorStop(0.65, '#c9184a');
-      grad.addColorStop(0.92, '#ff758f');
-      grad.addColorStop(1.0, '#ffd6e0');
-
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-
-      const steps = 28;
-      const topPoints = [];
-      const bottomPoints = [];
-
-      for (let i = 0; i <= steps; i++) {
-        const u = i / steps;
-        const x = u * length;
-        // Classic lily petal silhouette (wide middle, pointed curled tip)
-        const profile = Math.sin(u * Math.PI) * Math.pow(1 - u, 0.35);
-        const w = profile * length * widthFactor;
-        const bend = Math.sin(u * 3.5 - t * 2.0 + flowerPhase + petalIdx) * (u * 14) + wave * u;
-
-        topPoints.push({ x, y: -w + bend });
-        bottomPoints.unshift({ x, y: w + bend });
-      }
-
-      topPoints.forEach(p => ctx.lineTo(p.x, p.y));
-      bottomPoints.forEach(p => ctx.lineTo(p.x, p.y));
-      ctx.closePath();
-
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      // Central petal vein
-      ctx.beginPath();
-      ctx.moveTo(4, 0);
-      for (let i = 1; i <= steps; i++) {
-        const u = i / steps;
-        const bend = Math.sin(u * 3.5 - t * 2.0 + flowerPhase + petalIdx) * (u * 14) + wave * u;
-        ctx.lineTo(u * length * 0.92, bend);
-      }
-      ctx.strokeStyle = 'rgba(190, 230, 80, 0.45)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Dark crimson spots
-      ctx.fillStyle = 'rgba(65, 5, 22, 0.65)';
-      spots.forEach(spot => {
-        const u = spot.rRatio;
-        const x = u * length;
-        const profile = Math.sin(u * Math.PI) * Math.pow(1 - u, 0.35);
-        const maxW = profile * length * widthFactor * 0.75;
-        const bend = Math.sin(u * 3.5 - t * 2.0 + flowerPhase + petalIdx) * (u * 14) + wave * u;
-        const y = spot.angleOffset * maxW * 3.2 + bend;
-
-        ctx.beginPath();
-        ctx.ellipse(x, y, spot.size * 1.3, spot.size * 0.8, 0.2, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Glowing white-pink translucent fur/fibers along petal edges
-      ctx.lineWidth = 0.7;
-      for (let i = 3; i < steps; i++) {
-        const pTop = topPoints[i];
-        const pBot = bottomPoints[steps - i];
-        const hairLen = 7 + Math.sin(i * 1.7 + t * 4) * 3.5;
-        const flutter = Math.sin(t * 3.5 + i * 0.5) * 3;
-
-        ctx.strokeStyle = 'rgba(255, 225, 240, 0.48)';
-        // Upper edge fibers
-        ctx.beginPath();
-        ctx.moveTo(pTop.x, pTop.y);
-        ctx.lineTo(pTop.x + flutter, pTop.y - hairLen);
-        ctx.stroke();
-
-        // Lower edge fibers
-        ctx.beginPath();
-        ctx.moveTo(pBot.x, pBot.y);
-        ctx.lineTo(pBot.x + flutter, pBot.y + hairLen);
-        ctx.stroke();
-      }
-    }
-
-    function drawStamens(length, t, phase) {
-      for (let i = 0; i < 6; i++) {
-        const angle = (i / 6) * Math.PI * 2 + 0.3;
-        const sway = Math.sin(t * 2.2 + phase + i) * 6;
-        const endX = Math.cos(angle) * length * 0.62 + sway;
-        const endY = Math.sin(angle) * length * 0.62 + sway;
-
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(endX * 0.5, endY * 0.5 + 8, endX, endY);
-        ctx.strokeStyle = '#c9e265';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        // Orange/brown anther tip
-        ctx.save();
-        ctx.translate(endX, endY);
-        ctx.rotate(angle + Math.sin(t * 2 + i) * 0.2);
-        ctx.fillStyle = '#d97724';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 5.5, 2.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-
-    function drawLily(f, t) {
-      const baseScale = Math.min(width, height) * 0.23 * f.scale;
-      const swayX = Math.sin(t * 1.2 + f.phase) * 12;
-      const swayY = Math.cos(t * 1.0 + f.phase) * 8;
-
-      ctx.save();
-      ctx.translate(width * f.x + swayX, height * f.y + swayY);
-      ctx.rotate(f.rot + Math.sin(t * 0.8 + f.phase) * 0.06);
-
-      // Horizontal light-streak shimmer (matching the video's scanline glow)
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      for (let s = -baseScale * 0.9; s < baseScale * 0.9; s += 5) {
-        const streakWidth = Math.cos((s / baseScale) * 1.4) * baseScale * 1.2;
-        if (streakWidth > 0) {
-          ctx.strokeStyle = `rgba(255, 190, 220, ${0.03 + Math.random() * 0.03})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(-streakWidth, s);
-          ctx.lineTo(streakWidth, s);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-
-      // Back 3 petals
-      for (let i = 0; i < 3; i++) {
-        ctx.save();
-        const angle = (i * (Math.PI * 2)) / 3 + 0.52;
-        ctx.rotate(angle);
-        const wave = Math.sin(t * 1.6 + f.phase + i) * 10;
-        drawPetal(baseScale * 0.96, 0.34, wave, t, f.phase, i);
-        ctx.restore();
-      }
-
-      // Front 3 petals
-      for (let i = 0; i < 3; i++) {
-        ctx.save();
-        const angle = (i * (Math.PI * 2)) / 3;
-        ctx.rotate(angle);
-        const wave = Math.cos(t * 1.7 + f.phase + i) * 12;
-        drawPetal(baseScale, 0.36, wave, t, f.phase, i + 3);
-        ctx.restore();
-      }
-
-      // Stamens in the center
-      drawStamens(baseScale, t, f.phase);
-
-      ctx.restore();
-    }
-
-    function animate() {
-      time += 0.016;
-
-      // Subtle motion-trail clear for dreamy smoothness
-      ctx.fillStyle = 'rgba(2, 2, 5, 0.35)';
-      ctx.fillRect(0, 0, width, height);
-
-      drawStemAndBud(time);
-
-      flowers.forEach(f => drawLily(f, time));
-
-      requestAnimationFrame(animate);
-    }
-
-    animate();
+    requestAnimationFrame(render);
   </script>
 </body>
 </html>
