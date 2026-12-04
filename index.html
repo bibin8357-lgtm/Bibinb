@@ -129,7 +129,7 @@
     }
   </script>
 
-  <!-- Fragment Shader: Gentle Breeze Sway + Glowing Edge Filaments + Silk Streaks + Crossfade -->
+  <!-- Fragment Shader: Full View Fit + Natural Wind Petal Motion + Edge Filaments + Silk Streaks -->
   <script id="fs" type="x-shader/x-fragment">
     precision highp float;
 
@@ -158,44 +158,63 @@
       );
     }
 
-    vec2 getCoverUV(vec2 uv, vec2 res, vec2 imgRes) {
+    // Fit full image inside screen while keeping it large and centered (no clipping)
+    vec2 getContainUV(vec2 uv, vec2 res, vec2 imgRes, float zoom) {
       float screenAspect = res.x / res.y;
       float imgAspect = imgRes.x / imgRes.y;
       vec2 scale = vec2(1.0);
+
       if (screenAspect > imgAspect) {
-        scale.y = imgAspect / screenAspect;
-      } else {
+        // Wide screen: fit height, give horizontal room
         scale.x = screenAspect / imgAspect;
+      } else {
+        // Tall screen (like phone): fit width so full image shows
+        scale.y = imgAspect / screenAspect;
       }
-      return (uv - 0.5) * scale + 0.5;
+
+      return ((uv - 0.5) * scale) / zoom + 0.5;
     }
 
     vec3 renderFlower(sampler2D tex, vec2 imgRes) {
-      vec2 uv = getCoverUV(v_uv, u_resolution, imgRes);
+      // 0.92 gives a large full-view presence with comfortable margin on phones
+      vec2 uv = getContainUV(v_uv, u_resolution, imgRes, 0.92);
 
-      // Anchor lower stem while allowing upper blossoms to sway naturally
-      float heightFactor = clamp(1.15 - uv.y, 0.0, 1.2);
+      // Keep outside bounds cleanly black
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        return vec3(0.0);
+      }
 
-      // Multi-layered gentle wind displacement
-      float n1 = noise(uv * 3.2 + vec2(u_time * 0.45, u_time * 0.25)) - 0.5;
-      float n2 = noise(uv * 7.5 - vec2(u_time * 0.6, u_time * 0.35)) - 0.5;
+      // Anchor lower stem while allowing upper blossoms/petals to move freely
+      float heightFactor = clamp(1.18 - uv.y, 0.05, 1.25);
+
+      // Natural wind gusts & directional breeze wave
+      float gust = 0.65 + 0.35 * sin(u_time * 0.65 + uv.y * 2.2);
+      float n1 = noise(uv * 3.0 + vec2(u_time * 0.42, u_time * 0.22)) - 0.5;
+      float n2 = noise(uv * 8.5 - vec2(u_time * 0.68, -u_time * 0.32)) - 0.5;
+
+      // Localized petal flutter/drift (radial + angular wave around flower center)
+      vec2 centered = uv - vec2(0.5, 0.46);
+      float angle = atan(centered.y, centered.x);
+      float radius = length(centered);
+      float petalWave = sin(angle * 7.0 + u_time * 1.85 + radius * 10.0) * 0.0045 * smoothstep(0.05, 0.45, radius);
+      float petalLift = cos(angle * 5.0 - u_time * 1.55 + uv.x * 6.0) * 0.0038 * smoothstep(0.05, 0.45, radius);
 
       vec2 sway = vec2(
-        (sin(u_time * 1.1 + uv.y * 4.0) * 0.012 + n1 * 0.016 + n2 * 0.005) * heightFactor,
-        (cos(u_time * 0.9 + uv.x * 3.5) * 0.007 + n2 * 0.008) * heightFactor
+        (sin(u_time * 1.15 + uv.y * 3.8) * 0.011 * gust + n1 * 0.015 + n2 * 0.006 + petalWave) * heightFactor,
+        (cos(u_time * 0.95 + uv.x * 3.2) * 0.006 * gust + n2 * 0.007 + petalLift) * heightFactor
       );
 
       // Subtle touch / pointer ripple
       vec2 diff = uv - u_mouse;
       float dist = length(diff);
-      sway += normalize(diff + 0.0001) * exp(-dist * 7.0) * sin(u_time * 4.0 - dist * 20.0) * 0.008;
+      sway += normalize(diff + 0.0001) * exp(-dist * 7.5) * sin(u_time * 4.2 - dist * 22.0) * 0.008;
 
-      vec2 displacedUV = uv + sway;
+      vec2 displacedUV = clamp(uv + sway, 0.0, 1.0);
 
       // Sample flower image
       vec4 texColor = texture2D(tex, displacedUV);
 
-      // Mask out pure black background
+      // Mask out dark background
       float brightness = max(texColor.r, max(texColor.g, texColor.b));
       float flowerMask = smoothstep(0.05, 0.25, brightness);
 
@@ -215,7 +234,7 @@
       for (int i = 1; i <= 6; i++) {
         float fi = float(i);
         float trailOffset = sin(u_time * 1.4 + uv.y * 9.0 + fi) * 0.018 * fi * 0.35;
-        vec2 trailUV = displacedUV + vec2(trailOffset, cos(u_time + fi) * 0.003);
+        vec2 trailUV = clamp(displacedUV + vec2(trailOffset, cos(u_time + fi) * 0.003), 0.0, 1.0);
         vec3 sCol = texture2D(tex, trailUV).rgb;
         float sLum = dot(sCol, vec3(0.333));
         float strand = smoothstep(0.38, 0.85, sLum) * (1.0 - fi / 7.0);
@@ -352,7 +371,6 @@
     function render(now) {
       const t = (now - startTime) * 0.001;
 
-      // Smooth crossfade interpolation
       const targetMix = activePage === 1 ? 1.0 : 0.0;
       currentMix += (targetMix - currentMix) * 0.06;
 
